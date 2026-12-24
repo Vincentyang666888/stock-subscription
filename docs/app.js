@@ -53,9 +53,9 @@ function renderNow() {
     if (!list.length) return key === 'open' ? [el('h2', '', title), el('p', 'empty', '目前沒有可申購的股票。')] : [];
     return [el('h2', '', title, el('span', '', String(list.length))), el('div', 'list', ...list.map((x) => {
       const s = spread(x), isToday = x[field] === t;
-      const rate = key === 'waiting' && x.rate != null ? `　中籤率 ${n(x.rate)}%` : '';
+      const rate = key === 'waiting' && x.rate != null ? `\n中籤率 ${n(x.rate)}%` : '';
       return row(x, dateBlock(isToday ? '今天' + label : label, x[field], isToday),
-        `承銷 ${n(x.finalPrice ?? x.price)}　市價 ${n(s?.market.value)}${rate}`,
+        `承銷 ${n(x.finalPrice ?? x.price)}　市價 ${n(s?.market.value)}\n可申購 ${n(x.unit / 1000)} 張　共 ${n(x.shares / 1000)} 張${rate}`,
         s ? signed(s.pct, 1) + '%' : '--', s ? `價差 ${signed(s.diff)}` : '尚無市價', s && tone(s.pct));
     }))];
   }));
