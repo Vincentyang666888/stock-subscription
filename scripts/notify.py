@@ -2,11 +2,13 @@
 import json
 import os
 import sys
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "docs" / "data" / "data.json"
+API_FILE = ROOT / "docs" / "push-api.txt"
 GIFTS = ROOT / "docs" / "data" / "gifts.json"
 SITE = "https://vincentyang666888.github.io"  # 推播規格要求附上的發送者網址
 MAX_LINES = 8  # 每則通知最多列幾檔，推播內容有 4KB 上限
@@ -66,8 +68,8 @@ def build(data, gifts, now, sent):
     return messages, keys
 
 
-def send(subscriptions, key, messages):
-    """傳給每個裝置，回傳有沒有至少一個裝置全部收到。"""
+def send(subscriptions, key, messages, forget):
+    """傳給每個裝置，回傳有沒有至少一個裝置全部收到。失效的裝置交給 forget 移除。"""
     from pywebpush import WebPushException, webpush  # 只有真的要發送時才需要這個套件
 
     delivered = False
@@ -80,24 +82,23 @@ def send(subscriptions, key, messages):
             print(f"裝置 {i}：已發送 {len(messages)} 則")
         except WebPushException as e:
             code = e.response.status_code if e.response is not None else "連線失敗"
-            hint = "，通知碼已失效，請在 App 重新開啟通知並更新 Secret" if code in (404, 410) else ""
-            print(f"警告：裝置 {i} 發送失敗：{code}{hint}", file=sys.stderr)
-        except Exception as e:  # 不印內容，避免把通知碼寫進公開的執行紀錄
+            print(f"警告：裝置 {i} 發送失敗：{code}", file=sys.stderr)
+            if code in (404, 410):  # 已刪除 App 或關閉通知
+                try:
+                    forget(sub)
+                    print(f"裝置 {i}：已失效，從清單移除")
+                except (OSError, ValueError) as e:
+                    print(f"警告：裝置 {i} 移除失敗：{type(e).__name__}", file=sys.stderr)
+        except Exception as e:  # 不印內容，避免把裝置網址寫進公開的執行紀錄
             print(f"警告：裝置 {i} 發送失敗：{type(e).__name__}", file=sys.stderr)
     return delivered
 
 
-def parse_subscriptions(text):
-    """Secret 裡可以有多個裝置的通知碼，一個接一個貼上即可。"""
-    out, decoder, text = [], json.JSONDecoder(), text.strip()
-    while text:
-        try:
-            sub, end = decoder.raw_decode(text)
-        except ValueError:
-            sys.exit("PUSH_SUBSCRIPTIONS 格式不正確，請重新從 App 複製通知碼")
-        out.append(sub)
-        text = text[end:].lstrip(" ,\r\n\t")
-    return out
+def call_api(api, token, path, body=None):
+    headers = {"User-Agent": "stock-subscription", "Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+    req = urllib.request.Request(api + path, json.dumps(body).encode() if body else None, headers)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
 
 
 def main():
@@ -111,11 +112,19 @@ def main():
     for m in messages:
         print(f"【{m['title']}】\n{m['body']}\n")
     key = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
-    subscriptions = parse_subscriptions(os.environ.get("PUSH_SUBSCRIPTIONS", ""))
-    if not key or not subscriptions:
+    token = os.environ.get("PUSH_API_TOKEN", "").strip()
+    api = API_FILE.read_text("utf-8").strip() if API_FILE.exists() else ""
+    if not key or not token or not api:
         print("（尚未設定 App 通知，未發送）")
         return
-    if not send(subscriptions, key, messages):
+    try:
+        subscriptions = call_api(api, token, "/devices")
+    except (OSError, ValueError) as e:  # HTTPError 401：兩邊的 PUSH_API_TOKEN 不一致
+        sys.exit(f"讀取裝置清單失敗：{getattr(e, 'code', type(e).__name__)}")
+    if not subscriptions:
+        print("（還沒有裝置開啟通知，未發送）")
+        return
+    if not send(subscriptions, key, messages, lambda s: call_api(api, token, "/unsubscribe", {"endpoint": s["endpoint"]})):
         sys.exit("所有裝置都發送失敗，下次再試")
     SENT.parent.mkdir(exist_ok=True)
     SENT.write_text(json.dumps((sent + keys)[-5000:], ensure_ascii=False, indent=0), "utf-8")

@@ -197,10 +197,29 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) retur
 load();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
 
-// ---- 推播通知：App 產生通知碼，由使用者存進 GitHub Secret，排程再用它發送
-const SECRETS_URL = 'https://github.com/Vincentyang666888/stock-subscription/settings/secrets/actions';
-let pushKey = null; // 先載入，按下按鈕時才能立刻要求權限（iPhone 的限制）
-fetch('push-key.txt', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : null)).then((t) => (pushKey = t && t.trim())).catch(() => {});
+// ---- 推播通知：把這台裝置登記到雲端服務，由排程發送
+let pushKey = null, pushApi = null; // 先載入，按下按鈕時才能立刻要求權限（iPhone 的限制）
+const pushReady = Promise.all(['push-key.txt', 'push-api.txt'].map((f) =>
+  fetch(f, { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).then((t) => t.trim()).catch(() => ''))).then(([k, a]) => { pushKey = k; pushApi = a; });
+
+async function callApi(path, body) {
+  const r = await fetch(pushApi + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${path} ${r.status}`);
+}
+async function currentSubscription() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg && Notification.permission === 'granted' ? reg.pushManager.getSubscription() : null;
+}
+// 每天重新登記一次，系統換了推播網址時才不會斷掉
+async function refreshPush() {
+  await pushReady;
+  if (pushProblem()) return;
+  const sub = await currentSubscription();
+  if (!sub || localStorage.getItem('pushDay') === today()) return;
+  await callApi('/subscribe', sub);
+  localStorage.setItem('pushDay', today());
+}
+refreshPush().catch(console.error);
 
 function action(label, fn) {
   const b = el('button', 'action', label);
@@ -212,14 +231,13 @@ function pushProblem() {
     return '這裡還不能開通知。iPhone 請先用 Safari 的「分享 → 加入主畫面」，再從主畫面的圖示打開；Mac 請用 Safari 的「檔案 → 加入 Dock」。';
   }
   if (Notification.permission === 'denied') return '通知被關閉了。請到系統設定的「通知」找到「股票申購」並允許，再回來重試。';
-  return pushKey ? '' : '通知金鑰還沒設定好，或目前沒有網路。';
+  return pushKey && pushApi ? '' : '通知服務還沒設定好，或目前沒有網路。';
 }
 async function showNotify() {
+  await pushReady;
   const problem = pushProblem();
   if (problem) return openSheet('通知', el('p', '', problem));
-  const reg = await navigator.serviceWorker.getRegistration();
-  const sub = reg && Notification.permission === 'granted' ? await reg.pushManager.getSubscription() : null;
-  if (sub) return showCode(reg, sub);
+  if (await currentSubscription()) return showEnabled();
   openSheet('通知', el('p', '', '開啟後，申購開始、截止、抽籤、中籤率公布，以及有新的股東會紀念品時，這台裝置會跳出通知。'), action('開啟通知', enablePush));
 }
 async function enablePush(b) {
@@ -228,22 +246,31 @@ async function enablePush(b) {
     if (await Notification.requestPermission() !== 'granted') return openSheet('通知', el('p', '', pushProblem() || '沒有允許通知，需要時再按一次「通知」。'));
     const reg = await navigator.serviceWorker.ready;
     const raw = atob(pushKey.replace(/-/g, '+').replace(/_/g, '/'));
-    showCode(reg, await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) }));
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+    try { await callApi('/subscribe', sub); } catch (e) { await sub.unsubscribe(); throw e; } // 沒登記成功就不要顯示成已開啟
+    localStorage.setItem('pushDay', today());
+    showEnabled();
   } catch (e) {
     console.error(e);
     openSheet('通知', el('p', '', '開啟失敗，請檢查網路後重試。'), action('重試', enablePush));
   }
 }
-function showCode(reg, sub) {
-  const link = el('a', '', 'GitHub Secrets');
-  link.href = SECRETS_URL; link.target = '_blank'; link.rel = 'noopener';
-  openSheet('通知', el('p', '', '這台裝置已允許通知。第一次使用還要把通知碼存到 GitHub，排程才知道要傳到哪裡：'),
-    el('ol', 'steps', el('li', '', '按下面的「複製通知碼」。'), el('li', '', '打開 ', link, '，新增名為 PUSH_SUBSCRIPTIONS 的 Secret 並貼上。'),
-      el('li', '', '有第二台裝置時，把兩段通知碼接在一起貼上。')),
-    action('複製通知碼', async (b) => {
-      try { await navigator.clipboard.writeText(JSON.stringify(sub)); b.textContent = '已複製'; } catch (e) { console.error(e); b.textContent = '複製失敗，請再按一次'; }
-    }),
-    action('在這台裝置試跳一則', () => reg.showNotification('通知測試', { body: '看到這則就表示這台裝置可以顯示通知。', icon: 'icon-192.png' })));
+function showEnabled() {
+  openSheet('通知', el('p', '', '這台裝置已開啟通知。平日大約 08:17、16:43 和 20:43 檢查，有新資訊才會跳出。'),
+    action('試跳一則', async () => (await navigator.serviceWorker.ready).showNotification('通知測試', { body: '看到這則就表示這台裝置可以顯示通知。', icon: 'icon-192.png' })),
+    action('關閉通知', disablePush));
+}
+async function disablePush(b) {
+  b.disabled = true;
+  try {
+    const sub = await currentSubscription();
+    if (sub) { await callApi('/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+    localStorage.removeItem('pushDay');
+    openSheet('通知', el('p', '', '已關閉，這台裝置不會再收到通知。'));
+  } catch (e) {
+    console.error(e);
+    b.disabled = false; b.textContent = '關閉失敗，請檢查網路後再按一次';
+  }
 }
 $('#bell').onclick = showNotify;
 

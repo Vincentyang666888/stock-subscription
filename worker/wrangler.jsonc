@@ -1,0 +1,7 @@
+{
+  "name": "stock-subscription-push",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  // 第一次部署時 wrangler 會依名稱自動建立資料庫，之後沿用
+  "d1_databases": [{ "binding": "DB", "database_name": "stock-subscription-push" }]
+}

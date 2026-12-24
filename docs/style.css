@@ -7,9 +7,7 @@ header,main{max-width:640px;margin:auto;padding-left:max(16px,env(safe-area-inse
 header{padding-top:calc(env(safe-area-inset-top) + 20px);padding-bottom:4px}
 h1{font-size:32px;line-height:1.2;margin:0}
 #bell{float:right;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--soft);color:var(--accent);font-weight:600}
-.steps{padding-left:20px;margin:12px 0}.steps li{margin:8px 0}
 .action{display:block;width:100%;min-height:48px;margin-top:12px;border:0;border-radius:10px;background:var(--soft);color:var(--accent);font-weight:600}
-.steps a{color:var(--accent)}
 header p{margin:4px 0 0;color:var(--dim);font-size:13px}
 main{padding-bottom:calc(env(safe-area-inset-bottom) + 84px)}
 h2{font-size:17px;margin:24px 0 8px}
