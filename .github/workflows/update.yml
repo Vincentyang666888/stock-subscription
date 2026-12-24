@@ -22,6 +22,8 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main # 排隊執行時也用最新資料發布
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
