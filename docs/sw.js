@@ -10,3 +10,17 @@ self.addEventListener('fetch', (e) => {
     return r;
   }).catch(async () => (await caches.match(e.request)) || Response.error()));
 });
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch { /* 內容讀不到時仍要顯示通知，否則系統可能取消訂閱 */ }
+  e.waitUntil(self.registration.showNotification(m.title || '股票申購', { body: m.body || '有新的資訊，打開 App 查看。', icon: 'icon-192.png', data: { tab: m.tab } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const tab = e.notification.data?.tab || 'now';
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(async (list) => {
+    if (!list.length) return self.clients.openWindow('./#' + tab);
+    await list[0].focus();
+    list[0].postMessage({ tab });
+  }));
+});
