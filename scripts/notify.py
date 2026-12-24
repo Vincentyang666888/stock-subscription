@@ -1,4 +1,4 @@
-"""用 Telegram 發送申購提醒。沒有設定金鑰時只印出內容，不發送也不記錄。"""
+"""用 LINE 官方帳號廣播申購提醒給所有好友。沒有設定金鑰時只印出內容，不發送也不記錄。"""
 import json
 import os
 import sys
@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "docs" / "data" / "data.json"
+API = "https://api.line.me/v2/bot/message/broadcast"
 SENT = ROOT / "state" / "sent.json"
 TAIPEI = timezone(timedelta(hours=8))
 
@@ -50,16 +51,15 @@ def build(data, now, sent):
     return text, keys
 
 
-def send(token, chat, text):
-    body = json.dumps({"chat_id": chat, "text": text}).encode()
-    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", body,
-                                 {"Content-Type": "application/json"})
+def send(token, text):
+    body = json.dumps({"messages": [{"type": "text", "text": text[:5000]}]}).encode()
+    req = urllib.request.Request(API, body, {"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
     try:
         urllib.request.urlopen(req, timeout=30).close()
-    except urllib.error.HTTPError as e:  # 不印網址，避免金鑰出現在紀錄
-        sys.exit(f"Telegram 發送失敗：HTTP {e.code}")
+    except urllib.error.HTTPError as e:  # 401：金鑰錯誤；429：超過當月免費則數
+        sys.exit(f"LINE 發送失敗：HTTP {e.code}")
     except OSError as e:
-        sys.exit(f"Telegram 發送失敗：{type(e).__name__}")
+        sys.exit(f"LINE 發送失敗：{type(e).__name__}")
 
 
 def main():
@@ -70,11 +70,12 @@ def main():
         print("沒有新的通知")
         return
     print(text)
-    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not (token and chat):
-        print("\n（尚未設定 Telegram，未發送）")
+    token = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
+    if not token:
+        print("\n（尚未設定 LINE，未發送）")
         return
-    send(token, chat, text)
+    send(token, text)
+    print("\n已用 LINE 發送")
     SENT.parent.mkdir(exist_ok=True)
     SENT.write_text(json.dumps((sent + keys)[-500:], indent=0), "utf-8")
 
