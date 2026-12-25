@@ -3,6 +3,7 @@ const $ = (s) => document.querySelector(s);
 const PAGE = 50;
 let data = { items: [], prices: {} }, limit = PAGE;
 let gifts = null, giftLimit = PAGE;
+let txo = null, txoLimit = PAGE;
 
 // 一律用 textContent 建立元素，外部資料不會被當成 HTML
 function el(tag, cls, ...kids) {
@@ -161,6 +162,76 @@ async function loadGifts() {
   }
 }
 
+// ---- 台指選擇權：區間由 scripts/txo.py 算好，這裡只負責顯示
+const pts = (v) => n(v, 0);
+const range = (e) => `${pts(e.low)} – ${pts(e.high)}`;
+const halfPct = (e) => `±${n((e.high - e.low) / 2 / e.base * 100, 1)}%`;
+const txoKind = (id) => (id.includes('W') ? '週三週選' : id.includes('F') ? '週五週選' : '月選');
+const isHit = (e, settle) => settle >= e.low && settle <= e.high;
+function hitRate(days, from = '') {
+  const list = txo.history.filter((x) => x.expiry >= from && x.settle != null && x.est[days]);
+  const hits = list.filter((x) => isHit(x.est[days], x.settle)).length;
+  return { total: list.length, hits, pct: list.length ? hits / list.length * 100 : null };
+}
+const rateText = (r) => (r.total ? `${r.total} 次中 ${r.hits} 次（${n(r.pct, 0)}%）` : '尚無紀錄');
+
+function txoRow(date, name, meta, big, small, cls, open) {
+  const b = el('button', 'row', date, el('div', '', el('div', 'name', name), el('div', 'meta', meta)), el('div', 'num', el('b', cls, big), el('span', '', small)));
+  b.type = 'button'; b.onclick = open;
+  return b;
+}
+function renderTxo() {
+  if (!txo) return;
+  const t = today(), list = txo.contracts.filter((c) => c.expiry >= t);
+  $('#txo').replaceChildren(el('h2', '', '預估結算區間', el('span', '', `依 ${md(txo.asOf)} 收盤`)),
+    list.length ? el('div', 'list', ...list.map((c) => txoRow(dateBlock(c.expiry === t ? '今天結算' : '結算', c.expiry, c.expiry === t),
+      range(c), `${txoKind(c.id)}　提前 ${c.days} 個交易日`, halfPct(c), '預估幅度', '', () => showTxo(c))))
+      : el('p', 'empty', '目前沒有 5 個交易日內結算的合約，或資料尚未更新。'));
+  const days = $('#tdays').value, year = t.slice(0, 4);
+  const past = txo.history.filter((x) => x.est[days] && x.expiry <= t).sort((a, b) => b.expiry.localeCompare(a.expiry));
+  $('#tsummary').textContent = past.length ? `今年 ${rateText(hitRate(days, year))}；${past.at(-1).expiry.slice(0, 4)} 年以來 ${rateText(hitRate(days))}` : '尚無紀錄。';
+  $('#thistory').className = past.length ? 'list' : '';
+  $('#thistory').replaceChildren(...past.slice(0, txoLimit).map((x) => {
+    const e = x.est[days], s = x.settle, hit = s != null && isHit(e, s);
+    const miss = s > e.high ? `高出 ${pts(s - e.high)} 點` : `低於 ${pts(e.low - s)} 點`;
+    return txoRow(dateBlock(x.expiry.slice(0, 4), x.expiry), s == null ? '等待結算價' : `結算 ${pts(s)}`, `預估 ${range(e)}`,
+      s == null ? '--' : hit ? '命中' : '超出', s == null ? '' : hit ? '在區間內' : miss, 'when' + (s != null && !hit ? ' up' : ''), () => showTxoPast(x));
+  }));
+  $('#tmore').hidden = past.length <= txoLimit;
+}
+function showTxo(c) {
+  const wall = (w) => (w ? `${pts(w.strike)}（${n(w.oi, 0)} 口）` : '--');
+  showSheet(`${txoKind(c.id)} ${md(c.expiry)} 結算`, [
+    ['預估區間', range(c)], ['預估幅度', halfPct(c)], ['計算基準（選擇權隱含指數）', pts(c.base)],
+    ['採用履約價', pts(c.strike)], ['買權＋賣權價格', `${n(c.straddle, 1)} 點`],
+    [`過去提前 ${c.days} 天的命中率`, rateText(hitRate(c.days))],
+    ['買權最大未平倉', wall(c.callWall)], ['賣權最大未平倉', wall(c.putWall)],
+    ['未平倉說明', '常被稱為壓力與支撐，僅供參考。回測顯示沒有預測力，守住的機率和同距離的其他價位差不多。'],
+  ]);
+}
+function showTxoPast(x) {
+  showSheet(`${txoKind(x.id)} ${x.expiry.slice(0, 4)}/${md(x.expiry)}`, [
+    ['結算價', x.settle == null ? '尚未公布' : pts(x.settle)],
+    ...Object.entries(x.est).sort((a, b) => b[0] - a[0]).map(([d, e]) =>
+      [`前 ${d} 天（${md(e.date)}）`, `${range(e)}${x.settle == null ? '' : isHit(e, x.settle) ? '　命中' : '　超出'}`]),
+  ]);
+}
+async function loadTxo() {
+  if (!txo) $('#tsummary').textContent = '載入中…';
+  try {
+    const r = await fetch('data/txo.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    // 檔案裡用陣列省空間：[日期, 基準, 下緣, 上緣]
+    for (const x of d.history) for (const k in x.est) { const [date, base, low, high] = x.est[k]; x.est[k] = { date, base, low, high }; }
+    txo = d;
+    renderTxo();
+  } catch (e) {
+    console.error(e);
+    if (!txo) $('#tsummary').textContent = '台指資料載入失敗，請檢查網路後再點一次「台指」。';
+  }
+}
+
 function render() { renderNow(); renderHistory(); }
 async function load() {
   try {
@@ -183,17 +254,20 @@ document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => {
   const tab = b.dataset.tab;
   document.querySelectorAll('nav button').forEach((o) => o.removeAttribute('aria-current'));
   b.setAttribute('aria-current', 'page');
-  for (const k of ['now', 'history', 'gifts']) $('#view-' + k).hidden = k !== tab;
-  $('#title').textContent = { now: '申購', history: '歷史紀錄', gifts: '股東會紀念品' }[tab];
+  for (const k of ['now', 'history', 'gifts', 'txo']) $('#view-' + k).hidden = k !== tab;
+  $('#title').textContent = { now: '申購', history: '歷史紀錄', gifts: '股東會紀念品', txo: '台指選擇權' }[tab];
   if (tab === 'gifts') loadGifts(); // 檔案較大，點進來才下載
+  if (tab === 'txo') loadTxo();
   scrollTo(0, 0);
 }));
 $('#q').oninput = $('#year').onchange = () => { limit = PAGE; renderHistory(); };
 $('#more').onclick = () => { limit += PAGE; renderHistory(); };
 $('#gq').oninput = $('#gscope').onchange = () => { giftLimit = PAGE; renderGifts(); };
 $('#gmore').onclick = () => { giftLimit += PAGE; renderGifts(); };
+$('#tdays').onchange = () => { txoLimit = PAGE; renderTxo(); };
+$('#tmore').onclick = () => { txoLimit += PAGE; renderTxo(); };
 $('#detail').onclick = (e) => { if (e.target === e.currentTarget && e.offsetY < 0) e.currentTarget.close(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; load(); if (gifts) loadGifts(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; load(); if (gifts) loadGifts(); if (txo) loadTxo(); });
 load();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
 

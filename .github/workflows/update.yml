@@ -35,6 +35,11 @@ jobs:
         continue-on-error: true # 失敗時保留舊資料，不影響申購
         timeout-minutes: 7
         run: python scripts/gifts.py
+      - name: 抓取台指選擇權
+        if: github.event_name != 'push'
+        continue-on-error: true # 失敗時保留舊資料，不影響申購
+        timeout-minutes: 4
+        run: python scripts/txo.py
       - name: 發送通知
         if: github.event_name != 'push'
         continue-on-error: true

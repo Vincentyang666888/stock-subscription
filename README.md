@@ -4,6 +4,7 @@
 
 - `scripts/fetch.py`：抓證交所與櫃買中心資料，寫入 `docs/data/data.json`
 - `scripts/gifts.py`：抓公開資訊觀測站的股東會與紀念品，寫入 `docs/data/gifts.json`
+- `scripts/txo.py`：抓期交所台指選擇權，算預估結算區間與命中紀錄，寫入 `docs/data/txo.json`
 - `scripts/notify.py`：App 推播提醒（開始、截止、抽籤、中籤率公布、新的股東會紀念品）
 - `scripts/make_push_key.py`：產生推播金鑰，只需執行一次
 - `worker/`：Cloudflare Worker，記錄哪些裝置要收通知；網址寫在 `docs/push-api.txt`

@@ -41,12 +41,30 @@
     <button id="gmore" type="button" hidden>顯示更多</button>
     <p class="note">紀念品以公司公告為準，數量不足時可能改發等值商品。最後買進日是依停止過戶日與 T+2 交割推算，下單前請再向券商確認。</p>
   </section>
-  <p class="note">資料來源：證交所、櫃買中心、公開資訊觀測站。股價為最近收盤或興櫃成交價，非即時報價。申購截止時間與實際條件以券商公告為準，本頁不構成投資建議。</p>
+  <section id="view-txo" hidden>
+    <div id="txo"></div>
+    <h2>命中紀錄</h2>
+    <div class="filters">
+      <select id="tdays" aria-label="預估時間">
+        <option value="1">結算前 1 個交易日的預估</option>
+        <option value="2">結算前 2 個交易日的預估</option>
+        <option value="3" selected>結算前 3 個交易日的預估</option>
+        <option value="4">結算前 4 個交易日的預估</option>
+        <option value="5">結算前 5 個交易日的預估</option>
+      </select>
+    </div>
+    <p id="tsummary" role="status"></p>
+    <div id="thistory"></div>
+    <button id="tmore" type="button" hidden>顯示更多</button>
+    <p class="note">預估區間＝最接近指數的買權加賣權價格 × 1.3，只表示市場預期的波動大小，不預測漲跌方向。大約十次有三次會超出範圍，遇到重大事件可能超出很多。紀錄是用當時收盤資料依同一公式計算，沒中的也全部列出。</p>
+  </section>
+  <p class="note">資料來源：證交所、櫃買中心、公開資訊觀測站、期交所。股價為最近收盤或興櫃成交價，非即時報價。申購截止時間與實際條件以券商公告為準，本頁不構成投資建議。</p>
 </main>
 <nav aria-label="主選單">
   <button type="button" data-tab="now" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>申購</button>
   <button type="button" data-tab="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>歷史</button>
   <button type="button" data-tab="gifts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16v8H4zM3 8h18v4H3zM12 8v12M12 8S7 8 7 5.500 11 4 12 8c1-4 5-4 5-2.500S12 8 12 8"/></svg>紀念品</button>
+  <button type="button" data-tab="txo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 19h16M4 14l4-3 4 2 4-4 4 2"/></svg>台指</button>
 </nav>
 <dialog id="detail" aria-labelledby="detail-title"></dialog>
 <script src="app.js"></script>
